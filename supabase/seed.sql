@@ -73,6 +73,7 @@ begin
       sort_order
     )
     values
+      (v_business_id, 'Signature cut', 'Signature haircut with finishing.', 45, 8500, 5),
       (v_business_id, 'Classic cut', 'Clean haircut with finishing.', 45, 6000, 10),
       (v_business_id, 'Beard trim', 'Shape-up and beard line.', 30, 3500, 20),
       (v_business_id, 'Cut and beard', 'Haircut and beard service.', 60, 8500, 30)

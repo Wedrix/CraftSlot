@@ -16,6 +16,8 @@ function session(): Session | null {
 
 export const backendConfigured = Boolean(url && key);
 
+export type AvailableSlot = { starts_at: string; ends_at: string };
+
 async function request<T>(path: string, init: RequestInit = {}, authenticated = false): Promise<T> {
   if (!url || !key) throw new Error("Supabase is not configured.");
   const accessToken = authenticated ? session()?.access_token : null;
@@ -42,6 +44,13 @@ export async function signIn(email: string, password: string) {
   });
   localStorage.setItem(sessionKey, JSON.stringify(result));
   return result.user;
+}
+
+export async function getAvailableSlots(serviceId: string, date: string) {
+  return request<AvailableSlot[]>("/rest/v1/rpc/available_slots", {
+    method: "POST",
+    body: JSON.stringify({ p_service_id: serviceId, p_date: date }),
+  });
 }
 
 export async function createBooking(serviceId: string, startsAt: string, note: string) {

@@ -6,6 +6,7 @@ import {
   generateSlots,
   hasConfirmedConflict,
   mergePendingRequest,
+  nextBookableDates,
   transitionBooking,
   type Booking,
 } from "../src/domain.ts";
@@ -45,4 +46,12 @@ test("repeated demo submission replaces the matching pending request", () => {
   const replacement = { ...pending, id: "request-2", note: "Updated note" };
   const merged = mergePendingRequest([pending], replacement);
   assert.deepEqual(merged.map((item) => item.id), ["request-2"]);
+});
+
+test("booking dates begin in the future and skip closed Sundays", () => {
+  const dates = nextBookableDates(new Date("2026-08-15T12:00:00Z"));
+  assert.deepEqual(dates.map(([, , iso]) => iso), [
+    "2026-08-17", "2026-08-18", "2026-08-19", "2026-08-20",
+    "2026-08-21", "2026-08-22", "2026-08-24",
+  ]);
 });

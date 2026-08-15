@@ -4,6 +4,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import {
@@ -37,6 +38,7 @@ import {
   formatGhs,
   hasConfirmedConflict,
   mergePendingRequest,
+  nextBookableDates,
   transitionBooking,
   type Booking,
   type BookingStatus,
@@ -44,12 +46,14 @@ import {
 import {
   backendConfigured,
   createBooking,
+  getAvailableSlots,
   signIn as signInWithSupabase,
   updateBookingStatus,
 } from "./supabase";
 
 const storageKey = "craftslot.demo.bookings";
 const serviceId = import.meta.env.VITE_DEMO_SERVICE_ID ?? "22222222-2222-4222-8222-222222222222";
+const demoTimes = ["10:00", "11:30", "14:00", "17:00"];
 
 const initialBookings: Booking[] = [
   {
@@ -122,8 +126,8 @@ function readBookings() {
 
 function CraftSlotProvider({ children }: { children: ReactNode }) {
   const [bookings, setBookings] = useState<Booking[]>(readBookings);
-  const [selectedDate, setSelectedDate] = useState("2026-08-15");
-  const [selectedTime, setSelectedTime] = useState("11:30");
+  const [selectedDate, setSelectedDate] = useState(() => nextBookableDates()[0][2]);
+  const [selectedTime, setSelectedTime] = useState("10:00");
   const [note, setNote] = useState("");
   const [user, setUser] = useState<{ name: string; email: string } | null>(null);
 
@@ -152,6 +156,7 @@ function CraftSlotProvider({ children }: { children: ReactNode }) {
 
   const submit = async () => {
     if (!user) throw new Error("Sign in before sending a request.");
+    if (!selectedTime) throw new Error("Choose an available time.");
     const startsAt = `${selectedDate}T${selectedTime}:00Z`;
     const remote = backendConfigured ? await createBooking(serviceId, startsAt, note.trim()) : null;
     const booking: Booking = {
@@ -206,11 +211,39 @@ function BusinessSummary({ small = false }: { small?: boolean }) {
 
 function BookingScreen() {
   const { selectedDate, selectedTime, setSelectedDate, setSelectedTime } = useCraftSlot();
-  const dates = [
-    ["MON", "10", "2026-08-10"], ["TUE", "11", "2026-08-11"], ["WED", "12", "2026-08-12"],
-    ["THU", "13", "2026-08-13"], ["FRI", "14", "2026-08-14"], ["SAT", "15", "2026-08-15"], ["SUN", "16", "2026-08-16"],
-  ];
-  const times = ["10:00", "11:30", "14:00", "17:30"];
+  const [offsetWeeks, setOffsetWeeks] = useState(0);
+  const [times, setTimes] = useState(demoTimes);
+  const [availabilityMessage, setAvailabilityMessage] = useState(backendConfigured ? "Checking availability…" : "");
+  const dates = useMemo(() => nextBookableDates(new Date(), offsetWeeks), [offsetWeeks]);
+  const month = new Intl.DateTimeFormat("en-GH", { month: "long", year: "numeric", timeZone: "Africa/Accra" })
+    .format(new Date(`${dates[0][2]}T12:00:00Z`));
+
+  useEffect(() => {
+    if (!dates.some(([, , iso]) => iso === selectedDate)) setSelectedDate(dates[0][2]);
+  }, [dates, selectedDate, setSelectedDate]);
+
+  useEffect(() => {
+    if (!backendConfigured) return;
+    let active = true;
+    setAvailabilityMessage("Checking availability…");
+    void getAvailableSlots(serviceId, selectedDate)
+      .then((slots) => {
+        if (!active) return;
+        const available = slots.map((slot) => new Intl.DateTimeFormat("en-GB", {
+          hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Africa/Accra",
+        }).format(new Date(slot.starts_at)));
+        setTimes(available);
+        setSelectedTime(available.includes(selectedTime) ? selectedTime : (available[0] ?? ""));
+        setAvailabilityMessage(available.length ? "" : "No available times on this date.");
+      })
+      .catch(() => {
+        if (!active) return;
+        setTimes([]);
+        setSelectedTime("");
+        setAvailabilityMessage("Availability could not be loaded. Try another date.");
+      });
+    return () => { active = false; };
+  }, [selectedDate]);
 
   return (
     <MobileScroll className="app-screen booking-screen">
@@ -224,9 +257,9 @@ function BookingScreen() {
         <section className="booking-section date-section" aria-labelledby="date-heading">
           <h2 id="date-heading">Choose a date</h2>
           <div className="month-row">
-            <button className="icon-button" type="button" aria-label="Previous week"><ChevronLeftIcon /></button>
-            <strong>August 2026</strong>
-            <button className="icon-button" type="button" aria-label="Next week"><ChevronRightIcon /></button>
+            <button className="icon-button" disabled={offsetWeeks === 0} type="button" aria-label="Previous week" onClick={() => setOffsetWeeks((value) => Math.max(0, value - 1))}><ChevronLeftIcon /></button>
+            <strong>{month}</strong>
+            <button className="icon-button" type="button" aria-label="Next week" onClick={() => setOffsetWeeks((value) => value + 1)}><ChevronRightIcon /></button>
           </div>
           <div className="date-grid" role="list" aria-label="Available dates">
             {dates.map(([day, date, iso]) => (
@@ -247,6 +280,7 @@ function BookingScreen() {
               </label>
             ))}
           </fieldset>
+          {availabilityMessage ? <p className="demo-note" role="status">{availabilityMessage}</p> : null}
         </section>
         <p className="trust-note"><CheckCircledIcon /> The artisan confirms each request before it is booked.</p>
       </main>
@@ -289,9 +323,10 @@ function AuthScreen({ flow }: { flow: FlowControls }) {
         {error ? <p className="form-error" role="alert">{error}</p> : null}
         <button className="primary-button" disabled={busy} type="submit">{busy ? "Signing in…" : "Sign in"}</button>
       </form>
-      <div className="or-divider"><span>or</span></div>
-      <button className="secondary-button" type="button" onClick={demo}>Continue with demo account</button>
-      <p className="demo-note">Demo mode stores sample bookings only in this browser.</p>
+      {!backendConfigured ? <><div className="or-divider"><span>or</span></div>
+        <button className="secondary-button" type="button" onClick={demo}>Continue with demo account</button>
+        <p className="demo-note">Demo mode stores sample bookings only in this browser.</p></> :
+        <p className="demo-note">Use the examiner account supplied with the submission.</p>}
     </main></MobileScroll>
   );
 }
@@ -368,7 +403,8 @@ function ArtisanDashboardScreen() {
   const { bookings, setStatus } = useCraftSlot();
   const [tab, setTab] = useState<"overview" | "schedule" | "services">("overview");
   const [message, setMessage] = useState("");
-  const pending = bookings.filter((booking) => booking.status === "pending");
+  const demoBookings = bookings.filter((booking) => booking.id.startsWith("demo-"));
+  const pending = demoBookings.filter((booking) => booking.status === "pending");
   const act = async (id: string, status: "confirmed" | "declined") => {
     setMessage("");
     try { await setStatus(id, status); setMessage(status === "confirmed" ? "Booking confirmed." : "Request declined."); }
@@ -382,7 +418,7 @@ function ArtisanDashboardScreen() {
       </div>
       {message ? <p className="dashboard-message" role="status">{message}</p> : null}
       {tab === "overview" ? <>
-        <section className="metric-grid" aria-label="Booking summary"><article><span>Needs attention</span><strong>{pending.length}</strong><small>pending request{pending.length === 1 ? "" : "s"}</small></article><article><span>Confirmed today</span><strong>{bookings.filter((item) => item.status === "confirmed").length}</strong><small>appointments</small></article></section>
+        <section className="metric-grid" aria-label="Booking summary"><article><span>Needs attention</span><strong>{pending.length}</strong><small>pending request{pending.length === 1 ? "" : "s"}</small></article><article><span>Confirmed today</span><strong>{demoBookings.filter((item) => item.status === "confirmed").length}</strong><small>appointments</small></article></section>
         <section className="dashboard-section"><div className="section-heading"><div><p className="eyebrow">Action queue</p><h2>Pending requests</h2></div><span>{pending.length}</span></div>
           {pending.length ? pending.map((booking) => <article className="request-card" key={booking.id}>
             <div className="request-top"><span className="customer-monogram">{initials(booking.customerName)}</span><div><h3>{booking.customerName}</h3><p>{booking.serviceName} · {booking.durationMinutes} min</p></div><strong>{formatGhs(booking.pricePesewas)}</strong></div>

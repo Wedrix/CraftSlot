@@ -42,6 +42,24 @@ export function formatGhs(pricePesewas: number | null) {
   return `GHS ${(pricePesewas / 100).toLocaleString("en-GH", { maximumFractionDigits: 2 })}`;
 }
 
+export function nextBookableDates(now = new Date(), offsetWeeks = 0) {
+  const cursor = new Date(now);
+  cursor.setUTCHours(12, 0, 0, 0);
+  cursor.setUTCDate(cursor.getUTCDate() + 1 + offsetWeeks * 7);
+  const dates: [string, string, string][] = [];
+  while (dates.length < 7) {
+    if (cursor.getUTCDay() !== 0) {
+      dates.push([
+        new Intl.DateTimeFormat("en-GH", { weekday: "short", timeZone: "Africa/Accra" }).format(cursor).toUpperCase(),
+        String(cursor.getUTCDate()),
+        cursor.toISOString().slice(0, 10),
+      ]);
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return dates;
+}
+
 function toMinutes(value: string) {
   const match = /^(\d{2}):(\d{2})$/.exec(value);
   if (!match) throw new Error(`Invalid time: ${value}`);
