@@ -229,9 +229,10 @@ function BookingScreen() {
     void getAvailableSlots(serviceId, selectedDate)
       .then((slots) => {
         if (!active) return;
-        const available = slots.map((slot) => new Intl.DateTimeFormat("en-GB", {
+        const liveTimes = slots.map((slot) => new Intl.DateTimeFormat("en-GB", {
           hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Africa/Accra",
         }).format(new Date(slot.starts_at)));
+        const available = demoTimes.filter((time) => liveTimes.includes(time));
         setTimes(available);
         setSelectedTime(available.includes(selectedTime) ? selectedTime : (available[0] ?? ""));
         setAvailabilityMessage(available.length ? "" : "No available times on this date.");
